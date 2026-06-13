@@ -1,0 +1,147 @@
+{
+  "name": "Projeto 07 — Alerta de Vencimento de Obrigações Fiscais",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 24,
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Todo dia às 8h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "operation": "readAllRows",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.SPREADSHEET_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Obrigações",
+          "mode": "name"
+        }
+      },
+      "id": "read-sheets",
+      "name": "Lê Planilha de Obrigações",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const hoje = new Date();\nhoje.setHours(0, 0, 0, 0);\n\nconst diasAlerta = [15, 7, 1];\n\nconst obrigacoesParaAlertar = items.filter(item => {\n  const vencimento = new Date(item.json.vencimento);\n  vencimento.setHours(0, 0, 0, 0);\n  \n  const diffDias = Math.round((vencimento - hoje) / (1000 * 60 * 60 * 24));\n  \n  if (!diasAlerta.includes(diffDias)) return false;\n  \n  const ultimoAlerta = item.json.ultimo_alerta \n    ? new Date(item.json.ultimo_alerta) \n    : null;\n  \n  if (ultimoAlerta) {\n    ultimoAlerta.setHours(0, 0, 0, 0);\n    if (ultimoAlerta.getTime() === hoje.getTime()) return false;\n  }\n  \n  // Adiciona dias restantes ao objeto para usar na mensagem\n  item.json._diasRestantes = diffDias;\n  item.json._dataHoje = hoje.toISOString().split('T')[0];\n  \n  return true;\n});\n\nreturn obrigacoesParaAlertar;"
+      },
+      "id": "filter-code",
+      "name": "Filtra Vencimentos (15/7/1 dia)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{ $items().length }}",
+              "operation": "larger",
+              "value2": 0
+            }
+          ]
+        }
+      },
+      "id": "if-has-alerts",
+      "name": "Há alertas para enviar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.telegram_chat_id }}",
+        "text": "⚠️ *ALERTA DE PRAZO FISCAL*\n\n📋 Obrigação: {{ $json.obrigacao }}\n📅 Vencimento: {{ new Date($json.vencimento).toLocaleDateString('pt-BR') }} (em {{ $json._diasRestantes }} {{ $json._diasRestantes === 1 ? 'dia' : 'dias' }})\n👤 Responsável: {{ $json.responsavel }}\n\nAtualize o status na planilha após o envio.",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "send-telegram",
+      "name": "Envia Alerta no Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1120, 220]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.SPREADSHEET_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Obrigações",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ultimo_alerta": "={{ $json._dataHoje }}"
+          }
+        },
+        "where": {
+          "values": [
+            {
+              "lookupColumn": "obrigacao",
+              "lookupValue": "={{ $json.obrigacao }}"
+            }
+          ]
+        }
+      },
+      "id": "update-sheets",
+      "name": "Atualiza ultimo_alerta na Planilha",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1340, 220]
+    }
+  ],
+  "connections": {
+    "Todo dia às 8h": {
+      "main": [[{ "node": "Lê Planilha de Obrigações", "type": "main", "index": 0 }]]
+    },
+    "Lê Planilha de Obrigações": {
+      "main": [[{ "node": "Filtra Vencimentos (15/7/1 dia)", "type": "main", "index": 0 }]]
+    },
+    "Filtra Vencimentos (15/7/1 dia)": {
+      "main": [[{ "node": "Há alertas para enviar?", "type": "main", "index": 0 }]]
+    },
+    "Há alertas para enviar?": {
+      "main": [
+        [{ "node": "Envia Alerta no Telegram", "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "Envia Alerta no Telegram": {
+      "main": [[{ "node": "Atualiza ultimo_alerta na Planilha", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "pinData": {}
+}
